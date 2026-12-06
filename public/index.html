@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#03050b">
+<title>The North Pole · Letters from Santa</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #03050b;
+    color: #f4ecd8;
+    font-family: Georgia, "Times New Roman", serif;
+    line-height: 1.6;
+    padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);
+  }
+  main { max-width: 620px; margin: 0 auto; padding: 48px 0; }
+  h1 { font-weight: normal; text-align: center; letter-spacing: .04em; margin-bottom: 0; }
+  .subtitle { text-align: center; opacity: .6; margin-top: 4px; }
+  .card { background: #0b1220; border: 1px solid #1e2a40; border-radius: 12px; padding: 24px; margin-top: 24px; }
+  label { display: block; font-size: .9rem; margin: 14px 0 4px; opacity: .8; }
+  input, textarea {
+    width: 100%; padding: 10px; border-radius: 8px;
+    border: 1px solid #2a3850; background: #050a14; color: inherit; font: inherit;
+  }
+  textarea { min-height: 96px; resize: vertical; }
+  button {
+    margin-top: 16px; padding: 10px 18px; border: 0; border-radius: 8px;
+    background: #b3262e; color: #fff; font: inherit; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  button.danger { background: #3a1d22; }
+  .letter p { margin: 0 0 1em; }
+  .letter p.signoff { margin-bottom: .2em; }
+  .muted { opacity: .6; font-size: .9rem; }
+  .error { color: #ff8a8a; }
+  .success { color: #9fe0a8; }
+  .reply { border-top: 1px solid #1e2a40; margin-top: 16px; padding-top: 12px; }
+  .reply strong { color: #e8c77a; }
+  .reply-form { border-top: 1px solid #1e2a40; margin-top: 24px; padding-top: 16px; }
+  a { color: #e8c77a; word-break: break-all; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>The North Pole</h1>
+  <p class="subtitle">Letters from Santa</p>
+  <div id="app"></div>
+</main>
+
+<script>
+const app = document.getElementById("app");
+const params = new URLSearchParams(location.search);
+
+/* ---------- helpers ---------- */
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") node.className = value;
+    else if (key === "htmlFor") node.htmlFor = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node[key] = value;
+  }
+  for (const child of children) {
+    node.append(typeof child === "string" ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+function field(labelText, input) {
+  return el("div", {}, el("label", { htmlFor: input.id }, labelText), input);
+}
+
+/* ---------- Santa's letter (keep in sync with the endings in your story) ---------- */
+
+const pathLines = {
+  keeper: "Becoming the Keeper of the Magic was a bold choice, and I have already told the reindeer to make room in the sleigh for a new guardian.",
+  giver: "You chose to save Christmas for the village, and the whole North Pole is still talking about it.",
+  home: "You chose the quiet road home, and I think you carried a little of the North Pole back with you.",
+};
+
+const fallbackPathLine = "Your journey through the mountains did not go unnoticed. Whatever path you chose, you walked it with care, and that counts for a lot.";
+
+function santaLetter({ recipient, wish, path }) {
+  return [
+    `Dear ${recipient},`,
+    "Please forgive the smudge on this page. Half the North Pole is covered in flour from the gingerbread, and the other half is covered in reindeer hair. Dasher insists this is not a fashion statement. I am not convinced.",
+    `Your wish reached my desk: "${wish}". I read it twice, once with my reading glasses on and once without, because the second time I was interrupted by an elf trying to sneak a cookie off the tray.`,
+    "Here is something I have learned in a very long life. The magic of this season does not come from the sleigh or the sparkle. It comes from people choosing each other: a kind word at the right moment, a call to someone you have missed, a stranger's door held open in the cold. Those are the things that keep my lights on.",
+    "Christmas also has a deeper reason, one older than any of us. Long ago, in a quiet town under a sky full of stars, a child was born who brought the world a message of peace and goodwill. Whatever you believe, and whoever you are gathering with this year, that gift of hope is worth celebrating, and I hope it finds its way to you.",
+    pathLines[path] ?? fallbackPathLine,
+    "So here is my wish for you: may your days be merry, your cocoa be hot, and your heart a little lighter than it was yesterday. And if anyone asks whether Santa is real, tell them yes, and that you have the cookie crumbs to prove it.",
+    "Warmly, and with a slightly sticky thumbprint,",
+    "Santa",
+    "P.S. Write back if you like. I read every reply myself, usually by the fireplace, usually with cocoa.",
+  ];
+}
+
+/* ---------- views ---------- */
+
+// Default view: create a wish
+function renderCreate() {
+  const path = params.get("path") || "";
+
+  const recipient = el("input", { id: "recipient", maxLength: 40, placeholder: "e.g. Grandma Ruth" });
+  const wish = el("textarea", { id: "wish", maxLength: 280, placeholder: "What would you wish for them this year?" });
+  const error = el("p", { class: "error" });
+  const result = el("div", { class: "hidden" });
+  const button = el("button", { type: "button" }, "Seal and send the wish");
+
+  button.onclick = async () => {
+    error.textContent = "";
+    button.disabled = true;
+    try {
+      const res = await fetch("/api/wishes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recipient: recipient.value, wish: wish.value, path }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Something went wrong.");
+
+      const link = `${location.origin}${location.pathname}?w=${data.id}`;
+      result.className = "";
+      result.replaceChildren(
+        el("p", { class: "success" }, "Your wish has been sealed. Share this link:"),
+        el("a", { href: link }, link)
+      );
+      button.remove();
+    } catch (err) {
+      error.textContent = err.message;
+      button.disabled = false;
+    }
+  };
+
+  app.append(
+    el("div", { class: "card" },
+      el("p", {}, "Who in your life needs a little magic this year?"),
+      field("Their name", recipient),
+      field("Your wish for them", wish),
+      error,
+      button,
+      result
+    )
+  );
+}
+
+// ?w=ID : the letter and reply form
+async function renderLetter(id) {
+  const res = await fetch(`/api/wishes/${encodeURIComponent(id)}`);
+  if (!res.ok) {
+    app.append(el("p", { class: "card error" }, "This letter could not be found."));
+    return;
+  }
+  const wish = await res.json();
+  const lines = santaLetter(wish);
+  const signOffStart = lines.length - 3;
+
+  const article = el("article", { class: "letter card" });
+  lines.forEach((line, i) => {
+    article.append(el("p", { class: i >= signOffStart ? "signoff" : "" }, line));
+  });
+
+  // Reply form
+  const name = el("input", { id: "reply-name", maxLength: 40, placeholder: "Your name (optional)" });
+  const message = el("textarea", { id: "reply-message", maxLength: 500, placeholder: "Write back to Santa", required: true });
+  const error = el("p", { class: "error" });
+  const sent = el("p", { class: "success hidden" }, "Your reply is on its way to the North Pole.");
+  const button = el("button", { type: "button" }, "Send reply");
+
+  button.onclick = async () => {
+    error.textContent = "";
+    if (!message.value.trim()) { error.textContent = "Please write a message first."; return; }
+    button.disabled = true;
+    try {
+      const r = await fetch(`/api/wishes/${encodeURIComponent(id)}/replies`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.value, message: message.value }),
+      });
+      if (!r.ok) throw new Error("Something went wrong. Please try again.");
+      message.value = "";
+      name.value = "";
+      sent.className = "success";
+      button.disabled = false;
+    } catch (err) {
+      error.textContent = err.message;
+      button.disabled = false;
+    }
+  };
+
+  app.append(
+    article,
+    el("div", { class: "card reply-form" },
+      field("Your name", name),
+      field("Your reply", message),
+      error,
+      button,
+      sent
+    )
+  );
+}
+
+// ?admin=1 : private reading page, token typed in (not put in the URL)
+function renderAdmin() {
+  const token = el("input", { type: "password", id: "token", placeholder: "Admin token" });
+  const list = el("div");
+
+  async function load() {
+    list.replaceChildren();
+    const res = await fetch(`/api/admin?token=${encodeURIComponent(token.value)}`);
+    if (!res.ok) {
+      list.append(el("p", { class: "error" }, "Wrong token, or the server returned an error."));
+      return;
+    }
+    const { entries } = await res.json();
+    if (!entries.length) list.append(el("p", { class: "muted" }, "No wishes yet."));
+
+    for (const { wish, replies } of entries) {
+      const card = el("div", { class: "card" },
+        el("strong", {}, `To ${wish.recipient}`),
+        el("p", {}, wish.wish),
+        el("p", { class: "muted" }, `Path: ${wish.path || "n/a"} · ${new Date(wish.createdAt).toLocaleString()}`)
+      );
+
+      const del = el("button", { type: "button", class: "danger" }, "Delete wish and replies");
+      del.onclick = async () => {
+        if (!confirm("Delete this wish and all of its replies?")) return;
+        const r = await fetch(`/api/wishes/${encodeURIComponent(wish.id)}?token=${encodeURIComponent(token.value)}`, { method: "DELETE" });
+        if (r.ok) load();
+      };
+      card.append(del);
+
+      if (!replies.length) {
+        card.append(el("p", { class: "muted" }, "No replies yet."));
+      }
+      for (const r of replies) {
+        card.append(el("div", { class: "reply" },
+          el("strong", {}, `${r.name}: `),
+          document.createTextNode(r.message)
+        ));
+      }
+      list.append(card);
+    }
+  }
+
+  const load_button = el("button", { type: "button", onclick: load }, "Load wishes");
+
+  app.append(
+    el("div", { class: "card" },
+      field("Admin token", token),
+      load_button
+    ),
+    list
+  );
+}
+
+/* ---------- routing ---------- */
+
+if (params.has("w")) renderLetter(params.get("w"));
+else if (params.has("admin")) renderAdmin();
+else renderCreate();
+</script>
+</body>
+  </html>
